@@ -77,7 +77,7 @@ st.info("This is a classroom project using a small historical dataset. Predictio
 try:
     data = load_data()
 except Exception as exc:
-    st.error(f"Could not load the UCI dataset. Check your internet connection and try again. Details: {exc}")
+    st.error(f"Could not load the local dataset file. Confirm data/student-mat.csv is present in the repository. Details: {exc}")
     st.stop()
 
 st.subheader("Explore the data")
