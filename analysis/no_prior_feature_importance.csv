@@ -1,0 +1,13 @@
+feature,mean_mae_increase,std_across_folds
+failures,0.4543,0.0723
+absences,0.4350,0.1546
+schoolsup,0.0686,0.0257
+goout,0.0471,0.0179
+Medu,0.0434,0.0192
+Mjob,0.0417,0.0354
+sex,0.0408,0.0294
+guardian,0.0334,0.0043
+studytime,0.0319,0.0257
+reason,0.0228,0.0318
+age,0.0181,0.0045
+health,0.0162,0.0050
