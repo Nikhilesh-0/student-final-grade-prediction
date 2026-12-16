@@ -1,9 +1,5 @@
-import io
-import zipfile
-
 import numpy as np
 import pandas as pd
-import requests
 import streamlit as st
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestRegressor
@@ -15,18 +11,14 @@ from sklearn.preprocessing import OneHotEncoder, PolynomialFeatures, StandardSca
 
 st.set_page_config(page_title="Student Grade Predictor", page_icon="🎓", layout="wide")
 
-DATA_URL = "https://archive.ics.uci.edu/static/public/320/student+performance.zip"
+DATA_PATH = "data/student-mat.csv"
 TARGET = "G3"
 PRIOR_GRADES = ["G1", "G2"]
 
 
 @st.cache_data(show_spinner="Loading the UCI Mathematics dataset...")
 def load_data():
-    response = requests.get(DATA_URL, timeout=30)
-    response.raise_for_status()
-    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-        with archive.open("student-mat.csv") as data_file:
-            return pd.read_csv(data_file, sep=";")
+    return pd.read_csv(DATA_PATH, sep=";")
 
 
 def make_pipeline(model_name, numeric, categorical):
@@ -87,6 +79,35 @@ try:
 except Exception as exc:
     st.error(f"Could not load the UCI dataset. Check your internet connection and try again. Details: {exc}")
     st.stop()
+
+st.subheader("Explore the data")
+st.write("Start with the raw dataset, check data quality, and inspect grade relationships before comparing models.")
+with st.expander("Dataset structure and data quality", expanded=True):
+    st.write(f"**{data.shape[0]} rows · {data.shape[1]} columns · Mathematics subject**")
+    quality = pd.DataFrame({
+        "Data type": data.dtypes.astype(str),
+        "Missing values": data.isna().sum(),
+        "Distinct values": data.nunique(),
+    })
+    st.dataframe(quality, use_container_width=True)
+    st.caption("UCI reports no missing values. We check it here as part of the workflow instead of silently imputing values.")
+    st.write("**Raw data preview**")
+    st.dataframe(data.head(10), use_container_width=True, hide_index=True)
+
+with st.expander("Univariate and relationship checks"):
+    numeric_summary = data.describe().T
+    st.write("**Numeric summary**")
+    st.dataframe(numeric_summary, use_container_width=True)
+    eda_left, eda_right = st.columns(2)
+    with eda_left:
+        st.write("**Final grade (G3) distribution**")
+        st.bar_chart(data[TARGET].value_counts().sort_index())
+    with eda_right:
+        st.write("**Prior grades vs final grade**")
+        st.scatter_chart(data, x="G2", y=TARGET, color="school")
+    corr = data.select_dtypes(include=np.number).corr()[TARGET].drop(TARGET).sort_values(key=abs, ascending=False)
+    st.write("**Numeric variables most correlated with G3 (descriptive, not causal)**")
+    st.dataframe(corr.rename("Correlation with G3").to_frame().head(10).style.format("{:.3f}"), use_container_width=True)
 
 with st.sidebar:
     st.header("Model setup")
