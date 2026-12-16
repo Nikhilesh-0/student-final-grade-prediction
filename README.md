@@ -4,6 +4,8 @@ A Streamlit app for exploring and predicting Mathematics final grades (G3) using
 
 ## Project workflow
 
+The written analysis and results are in [PROJECT_REPORT.md](PROJECT_REPORT.md); the reproducible notebook is in [notebooks/01_student_performance_eda.ipynb](notebooks/01_student_performance_eda.ipynb).
+
 1. **Load the raw data** from `data/student-mat.csv` (semicolon-delimited; 395 Mathematics student records).
 2. **Explore and check it** in the app: data types, missing-value counts, distinct-value counts, raw rows, descriptive statistics, grade distribution, G2/G3 relationship, and numeric correlations.
 3. **Prepare inputs** inside scikit-learn pipelines: one-hot encode categorical variables; for Polynomial Regression, standardize numeric variables and add degree-two terms. UCI reports no missing values.
