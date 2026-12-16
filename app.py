@@ -14,6 +14,7 @@ st.set_page_config(page_title="Student Grade Predictor", page_icon="🎓", layou
 DATA_PATH = "data/student-mat.csv"
 TARGET = "G3"
 PRIOR_GRADES = ["G1", "G2"]
+PREDICTION_FEATURES = ["failures", "absences", "schoolsup", "goout", "Medu", "studytime"]
 
 
 @st.cache_data(show_spinner="Loading the UCI Mathematics dataset...")
@@ -124,28 +125,29 @@ st.success(f"Lowest average RMSE: **{best_name}**")
 left, right = st.columns([1, 1])
 with left:
     st.subheader("Predict an individual grade")
-    st.write("Enter student information. The app fits the selected model on the full dataset.")
-    selected_model = st.selectbox("Regression algorithm", comparison["Model"].tolist(),
-                                  index=comparison["Model"].tolist().index(best_name))
+    st.write("This shorter form uses a Random Forest trained on six inputs, without G1/G2.")
+    st.caption("Inputs were selected from no-prior-grades Random Forest permutation importance, with sex and family occupation omitted.")
+    prediction_numeric = data[PREDICTION_FEATURES].select_dtypes(include=np.number).columns.tolist()
+    prediction_categorical = [c for c in PREDICTION_FEATURES if c not in prediction_numeric]
     with st.form("prediction_form"):
         values = {}
-        for col in features:
-            if col in categorical_cols:
+        for col in PREDICTION_FEATURES:
+            label = col.replace("_", " ").title()
+            if col in prediction_categorical:
                 choices = sorted(data[col].dropna().unique().tolist())
-                values[col] = st.selectbox(col.replace("_", " ").title(), choices)
+                values[col] = st.selectbox(label, choices)
             else:
                 low, high = int(data[col].min()), int(data[col].max())
                 default = int(data[col].median())
-                values[col] = st.number_input(col.replace("_", " ").title(), min_value=low,
-                                               max_value=high, value=default, step=1)
+                values[col] = st.number_input(label, min_value=low, max_value=high, value=default, step=1)
         submitted = st.form_submit_button("Predict final grade", type="primary")
     if submitted:
-        model = make_pipeline(selected_model, numeric_cols, categorical_cols)
-        model.fit(data[features], data[TARGET])
+        model = make_pipeline("Random Forest Regression", prediction_numeric, prediction_categorical)
+        model.fit(data[PREDICTION_FEATURES], data[TARGET])
         prediction = float(model.predict(pd.DataFrame([values]))[0])
         prediction = float(np.clip(prediction, 0, 20))
         st.metric("Estimated final grade (G3)", f"{prediction:.1f} / 20")
-        st.caption("The dataset records grades on a 0–20 scale. This estimate is based on patterns in the training data.")
+        st.caption("This compact model's five-fold cross-validation RMSE is about 4.03 grade points (R² ≈ 0.21). Treat an individual estimate cautiously.")
 
 with right:
     st.subheader("Dataset snapshot")
@@ -155,7 +157,10 @@ with right:
     c.metric("Average G3", f"{data[TARGET].mean():.1f} / 20")
     st.write("**Final grade distribution**")
     st.bar_chart(data[TARGET].value_counts().sort_index())
-    st.caption("The UCI dataset contains student records from two Portuguese schools. This app uses the Mathematics subject file (student-mat.csv).")
+    st.write("**Largest no-prior-grade signals**")
+    importance = pd.read_csv("analysis/no_prior_feature_importance.csv").set_index("feature")
+    st.bar_chart(importance["mean_mae_increase"].head(6))
+    st.caption("Permutation importance is model-specific and describes reliance, not causation. The Mathematics CSV has 33 fields; the individual form uses six.")
 
 with st.expander("How to read the results"):
     st.markdown("""
