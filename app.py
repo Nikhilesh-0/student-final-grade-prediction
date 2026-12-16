@@ -1,0 +1,150 @@
+import io
+import zipfile
+
+import numpy as np
+import pandas as pd
+import requests
+import streamlit as st
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.model_selection import KFold, cross_validate
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, PolynomialFeatures, StandardScaler
+
+st.set_page_config(page_title="Student Grade Predictor", page_icon="🎓", layout="wide")
+
+DATA_URL = "https://archive.ics.uci.edu/static/public/320/student+performance.zip"
+TARGET = "G3"
+PRIOR_GRADES = ["G1", "G2"]
+
+
+@st.cache_data(show_spinner="Loading the UCI Mathematics dataset...")
+def load_data():
+    response = requests.get(DATA_URL, timeout=30)
+    response.raise_for_status()
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        with archive.open("student-mat.csv") as data_file:
+            return pd.read_csv(data_file, sep=";")
+
+
+def make_pipeline(model_name, numeric, categorical):
+    if model_name == "Polynomial Regression":
+        numeric_steps = Pipeline([
+            ("scale", StandardScaler()),
+            ("poly", PolynomialFeatures(degree=2, include_bias=False)),
+        ])
+    else:
+        numeric_steps = "passthrough"
+
+    prep = ColumnTransformer([
+        ("numeric", numeric_steps, numeric),
+        ("categorical", OneHotEncoder(handle_unknown="ignore"), categorical),
+    ])
+    if model_name == "Multiple Linear Regression":
+        regressor = LinearRegression()
+    elif model_name == "Polynomial Regression":
+        regressor = LinearRegression()
+    else:
+        regressor = RandomForestRegressor(n_estimators=300, min_samples_leaf=2,
+                                          random_state=42, n_jobs=-1)
+    return Pipeline([("prep", prep), ("model", regressor)])
+
+
+@st.cache_data(show_spinner="Comparing models with cross-validation...")
+def compare_models(frame, include_prior_grades):
+    predictors = [c for c in frame.columns if c != TARGET]
+    if not include_prior_grades:
+        predictors = [c for c in predictors if c not in PRIOR_GRADES]
+    numeric = frame[predictors].select_dtypes(include=np.number).columns.tolist()
+    categorical = [c for c in predictors if c not in numeric]
+    cv = KFold(n_splits=5, shuffle=True, random_state=42)
+    rows = []
+    for name in ["Multiple Linear Regression", "Polynomial Regression", "Random Forest Regression"]:
+        model = make_pipeline(name, numeric, categorical)
+        scores = cross_validate(
+            model, frame[predictors], frame[TARGET], cv=cv,
+            scoring={"mae": "neg_mean_absolute_error",
+                     "mse": "neg_mean_squared_error", "r2": "r2"},
+        )
+        rows.append({
+            "Model": name,
+            "MAE": -scores["test_mae"].mean(),
+            "MSE": -scores["test_mse"].mean(),
+            "RMSE": np.sqrt(-scores["test_mse"]).mean(),
+            "R²": scores["test_r2"].mean(),
+        })
+    return pd.DataFrame(rows).sort_values("RMSE"), predictors, numeric, categorical
+
+
+st.title("🎓 Student Final Grade Predictor")
+st.caption("Predicting Mathematics final grades (G3) with the UCI Student Performance dataset.")
+st.info("This is a classroom project using a small historical dataset. Predictions are estimates, not judgments about a student's ability.")
+
+try:
+    data = load_data()
+except Exception as exc:
+    st.error(f"Could not load the UCI dataset. Check your internet connection and try again. Details: {exc}")
+    st.stop()
+
+with st.sidebar:
+    st.header("Model setup")
+    use_prior = st.toggle("Include previous grades (G1 and G2)", value=True)
+    st.caption("Compare this with the version that excludes G1/G2 to see how much earlier grades contribute.")
+
+comparison, features, numeric_cols, categorical_cols = compare_models(data, use_prior)
+st.subheader("Model comparison")
+st.caption(f"Five-fold cross-validation · {'G1/G2 included' if use_prior else 'G1/G2 excluded'}")
+st.dataframe(comparison.style.format({"MAE": "{:.2f}", "MSE": "{:.2f}", "RMSE": "{:.2f}", "R²": "{:.3f}"}), use_container_width=True, hide_index=True)
+best_name = comparison.iloc[0]["Model"]
+st.success(f"Lowest average RMSE: **{best_name}**")
+
+left, right = st.columns([1, 1])
+with left:
+    st.subheader("Predict an individual grade")
+    st.write("Enter student information. The app fits the selected model on the full dataset.")
+    selected_model = st.selectbox("Regression algorithm", comparison["Model"].tolist(),
+                                  index=comparison["Model"].tolist().index(best_name))
+    with st.form("prediction_form"):
+        values = {}
+        for col in features:
+            if col in categorical_cols:
+                choices = sorted(data[col].dropna().unique().tolist())
+                values[col] = st.selectbox(col.replace("_", " ").title(), choices)
+            else:
+                low, high = int(data[col].min()), int(data[col].max())
+                default = int(data[col].median())
+                values[col] = st.number_input(col.replace("_", " ").title(), min_value=low,
+                                               max_value=high, value=default, step=1)
+        submitted = st.form_submit_button("Predict final grade", type="primary")
+    if submitted:
+        model = make_pipeline(selected_model, numeric_cols, categorical_cols)
+        model.fit(data[features], data[TARGET])
+        prediction = float(model.predict(pd.DataFrame([values]))[0])
+        prediction = float(np.clip(prediction, 0, 20))
+        st.metric("Estimated final grade (G3)", f"{prediction:.1f} / 20")
+        st.caption("The dataset records grades on a 0–20 scale. This estimate is based on patterns in the training data.")
+
+with right:
+    st.subheader("Dataset snapshot")
+    a, b, c = st.columns(3)
+    a.metric("Students", len(data))
+    b.metric("Input variables", len(data.columns) - 1)
+    c.metric("Average G3", f"{data[TARGET].mean():.1f} / 20")
+    st.write("**Final grade distribution**")
+    st.bar_chart(data[TARGET].value_counts().sort_index())
+    st.caption("The UCI dataset contains student records from two Portuguese schools. This app uses the Mathematics subject file (student-mat.csv).")
+
+with st.expander("How to read the results"):
+    st.markdown("""
+    - **MAE** is the average absolute prediction error, in grade points. Lower is better.
+    - **MSE** squares errors, so larger mistakes count more. Lower is better.
+    - **RMSE** is in grade points and penalizes larger errors more than MAE. Lower is better.
+    - **R²** describes the share of grade variation explained by the model. Closer to 1 is better.
+    - **With G1/G2** predicts using the first and second period grades. **Without G1/G2** evaluates demographic, family, school, social, study, and attendance information without earlier grades.
+    
+    Cross-validation averages results across five held-out folds. These are associations in this dataset; they do not show that a factor causes a grade change.
+    """)
+st.divider()
+st.caption("Data: UCI Machine Learning Repository, Student Performance. Models: Multiple Linear Regression, Polynomial Regression (degree 2), and Random Forest Regression.")
