@@ -18,6 +18,25 @@ Cortez, P. (2008). Student Performance [Dataset]. UCI Machine Learning Repositor
 
 The included Mathematics CSV is the raw UCI dataset, shared under CC BY 4.0. It is stored in `data/student-mat.csv`. The app does not need to download data at runtime.
 
+## Findings from the first analysis pass
+
+On five-fold cross-validation with a fixed shuffle seed, the full Random Forest without G1/G2 used 30 inputs and achieved MAE 2.87, RMSE 3.78, and R² 0.31. A compact six-input Random Forest achieved MAE 3.06, RMSE 4.03, and R² 0.21. The compact form is easier to use, with a modest reduction in predictive performance.
+
+The compact form uses failures, absences, school support, going out, mother's education, and study time. We selected these from held-out-fold permutation-importance results and kept sex and family occupation out of the user form. The strongest model reliance signals were failures and absences. Importance describes model reliance in these folds; it does not establish cause, and rankings can change with another sample or model.
+
+These are preliminary results from one cross-validation setup. The notebook reproduces the analysis and is the place to inspect, discuss, and revise these decisions.
+
+## Run the analysis notebook
+
+From the repository root:
+
+```bash
+pip install -r requirements-analysis.txt
+jupyter notebook notebooks/01_student_performance_eda.ipynb
+```
+
+The notebook reads the raw file, checks data quality, explores relationships, compares the three regression methods in both grade scenarios, calculates held-out-fold permutation importance, and evaluates the compact app feature set. It does not alter the raw CSV.
+
 ## Run locally
 
 ```bash
